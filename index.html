@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>CASTELMUZIO DASH - Official</title>
+    <style>
+        :root {
+            --neon-blue: #00f2ff;
+            --neon-pink: #ff00ff;
+            --neon-green: #39ff14;
+            --gold: #f1c40f;
+            --red: #ff3131;
+        }
+
+        * {
+            box-sizing: border-box;
+            -webkit-touch-callout: none;
+            -webkit-user-select: none;
+            user-select: none;
+            touch-action: none; /* Impedisce lo scrolling del browser */
+        }
+
+        body, html {
+            margin: 0; padding: 0; width: 100%; height: 100%;
+            overflow: hidden; background-color: #000;
+            font-family: 'Arial Black', sans-serif;
+        }
+
+        #game-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            background: #000;
+        }
+
+        canvas {
+            display: block;
+            background: #050505;
+            max-width: 100%;
+            max-height: 100%;
+            border: 2px solid #333;
+        }
+
+        /* OVERLAYS */
+        .overlay {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            display: flex; flex-direction: column;
+            justify-content: center; align-items: center;
+            text-align: center; color: white;
+            background: rgba(0,0,0,0.85);
+            z-index: 100;
+        }
+
+        .hidden { display: none !important; }
+
+        h1 { font-size: clamp(2rem, 8vw, 4rem); margin: 10px; text-shadow: 0 0 20px var(--neon-blue); }
+        h2 { font-size: 1.2rem; color: var(--gold); margin-bottom: 20px; }
+
+        .btn-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+            gap: 15px;
+            width: 80%;
+            max-width: 600px;
+        }
+
+        .btn {
+            background: rgba(255,255,255,0.1);
+            border: 3px solid white;
+            color: white;
+            padding: 15px;
+            font-size: 1rem;
+            cursor: pointer;
+            transition: 0.2s;
+            text-transform: uppercase;
+        }
+
+        .btn:active, .btn:hover {
+            background: white;
+            color: black;
+            transform: scale(0.95);
+        }
+
+        /* HUD */
+        #hud {
+            position: absolute;
+            top: 20px;
+            width: 100%;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            z-index: 10;
+        }
+
+        .progress-container {
+            width: 60%;
+            height: 10px;
+            background: rgba(255,255,255,0.2);
+            border: 1px solid white;
+            border-radius: 5px;
+        }
+
+        #progress-bar {
+            width: 0%;
+            height: 100%;
+            background: var(--neon-green);
+        }
+
+        #percent-text { font-size: 1.2rem; margin-top: 5px; font-weight: bold; }
+
+        #death-screen { background: rgba(139, 0, 0, 0.7); }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <canvas id="gameCanvas"></canvas>
+
+    <div id="menu-screen" class="overlay">
+        <h1>CASTELMUZIO DASH</h1>
+        <h2>NON ESSERE UN PETROIANO</h2>
+        <div class="btn-grid">
+            <button class="btn" onclick="startLevel(0)">Lvl 1: Mea</button>
+            <button class="btn" onclick="startLevel(1)">Lvl 2: Jack</button>
+            <button class="btn" onclick="startLevel(2)">Lvl 3: Checco</button>
+            <button class="btn" onclick="startLevel(3)">Lvl 4: Yuri</button>
+            <button class="btn" onclick="startLevel(4)">Lvl 5: INFERNO</button>
+        </div>
+    </div>
+
+    <div id="death-screen" class="overlay hidden">
+        <h1 style="color: var(--red);">SEI PETROIANO!</h1>
+        <p id="fail-info" style="font-size: 1.5rem;"></p>
+        <button class="btn" onclick="resetLevel()">RIPROVA</button>
+        <button class="btn" onclick="showMenu()" style="margin-top:10px; border-width: 1px; font-size: 0.8rem;">MENU</button>
+    </div>
+
+    <div id="win-screen" class="overlay hidden">
+        <h1 style="color: var(--neon-green);">SEI UN GLANDE!</h1>
+        <p>Hai onorato il Circolo di Castelmuzio.</p>
+        <button class="btn" onclick="showMenu()">TORNA AL BAR</button>
+    </div>
+
+    <div id="hud" class="hidden">
+        <div class="progress-container"><div id="progress-bar"></div></div>
+        <div id="percent-text">0%</div>
+    </div>
+</div>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    
+    // Audio (Sostituisci i link con i tuoi file se preferisci)
+    const audioMenu = new Audio('https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3');
+    const audioGame = new Audio('https://www.soundhelix.com/examples/mp3/SoundHelix-Song-8.mp3');
+    audioMenu.loop = true;
+    audioGame.loop = true;
+
+    const GAME_WIDTH = 1280;
+    const GAME_HEIGHT = 720;
+    const GROUND_Y = 600;
+    const PLAYER_X = 250;
+    const SIZE = 54;
+
+    let state = {
+        active: false,
+        player: { y: GROUND_Y - SIZE, vy: 0, rot: 0, onGround: true },
+        camX: 0,
+        currentLvl: 0,
+        gravity: 1.1,
+        jumpForce: -19
+    };
+
+    const levels = [
+        { name: "Mea's Warmup", speed: 9, color: "#00f2ff", map: "   ^   ^   #   ^   #   ^^   #   ^   ^   " },
+        { name: "Jack's Cantiere", speed: 12, color: "#ff00ff", map: " ^ ^ # ^ ^ ## ^ # ^^^ # ^ ^ # ^^ # " },
+        { name: "Checco Zero", speed: 14, color: "#39ff14", map: " ^^ # ^^ # ^ # ^^^ # ^^ # ^ # ^^^ # " },
+        { name: "Yuri Pendenza", speed: 17, color: "#f1c40f", map: " ^ # ^^ # ^^^ # ^ # ^^ # ^^^ # ^^^^ # " },
+        { name: "INFERNO PETROIO", speed: 21, color: "#ff3131", map: " ^^^ # ^ # ^^^ # ^^^ # ^ # ^^^ # ^^^^ # ^^^ # ^ " }
+    ];
+
+    function resize() {
+        const winW = window.innerWidth;
+        const winH = window.innerHeight;
+        const scale = Math.min(winW / GAME_WIDTH, winH / GAME_HEIGHT);
+        canvas.width = GAME_WIDTH * scale;
+        canvas.height = GAME_HEIGHT * scale;
+        ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    }
+
+    window.addEventListener('resize', resize);
+    resize();
+
+    // INPUT UNIVERSALE (Mouse, Touch, Tastiera)
+    function jump() {
+        if (!state.active) return;
+        if (state.player.onGround) {
+            state.player.vy = state.jumpForce;
+            state.player.onGround = false;
+            // Attiva audio al primo tocco (obbligatorio per i browser)
+            audioGame.play().catch(()=>{});
+        }
+    }
+
+    window.addEventListener('mousedown', (e) => { e.preventDefault(); jump(); }, {passive: false});
+    window.addEventListener('touchstart', (e) => { e.preventDefault(); jump(); }, {passive: false});
+    window.addEventListener('keydown', (e) => { if(e.code === 'Space') jump(); });
+
+    function showMenu() {
+        state.active = false;
+        document.getElementById('menu-screen').classList.remove('hidden');
+        document.getElementById('death-screen').classList.add('hidden');
+        document.getElementById('win-screen').classList.add('hidden');
+        document.getElementById('hud').classList.add('hidden');
+        audioGame.pause();
+        audioMenu.play().catch(()=>{});
+    }
+
+    function startLevel(idx) {
+        state.currentLvl = idx;
+        state.active = true;
+        state.camX = 0;
+        state.player.y = GROUND_Y - SIZE;
+        state.player.vy = 0;
+        state.player.rot = 0;
+        state.player.onGround = true;
+
+        document.querySelectorAll('.overlay').forEach(el => el.classList.add('hidden'));
+        document.getElementById('hud').classList.remove('hidden');
+        
+        audioMenu.pause();
+        audioGame.currentTime = 0;
+        audioGame.play().catch(()=>{});
+        
+        requestAnimationFrame(gameLoop);
+    }
+
+    function resetLevel() { startLevel(state.currentLvl); }
+
+    function die(prog) {
+        state.active = false;
+        audioGame.pause();
+        document.getElementById('death-screen').classList.remove('hidden');
+        document.getElementById('fail-info').innerText = `Completato: ${Math.floor(prog)}%`;
+    }
+
+    function win() {
+        state.active = false;
+        audioGame.pause();
+        document.getElementById('win-screen').classList.remove('hidden');
+    }
+
+    function update() {
+        if (!state.active) return;
+
+        const lvl = levels[state.currentLvl];
+        state.camX += lvl.speed;
+
+        // Fisica
+        state.player.vy += state.gravity;
+        state.player.y += state.player.vy;
+
+        if (state.player.y >= GROUND_Y - SIZE) {
+            state.player.y = GROUND_Y - SIZE;
+            state.player.vy = 0;
+            state.player.onGround = true;
+            state.player.rot = Math.round(state.player.rot / 90) * 90;
+        } else {
+            state.player.rot += 4.5; // Velocità rotazione
+        }
+
+        // Calcolo progresso
+        const mapStr = lvl.map;
+        const totalDist = mapStr.length * 280 + 1200;
+        const progress = Math.min((state.camX / totalDist) * 100, 100);
+        document.getElementById('progress-bar').style.width = progress + '%';
+        document.getElementById('percent-text').innerText = Math.floor(progress) + '%';
+
+        // Collisioni
+        for (let i = 0; i < mapStr.length; i++) {
+            let objX = 800 + (i * 280) - state.camX + PLAYER_X;
+            if (objX < -100 || objX > GAME_WIDTH) continue;
+
+            if (mapStr[i] === '^') { // Triangolo (Spike)
+                if (checkCollision(PLAYER_X + 10, state.player.y + 10, SIZE - 20, SIZE - 20, objX + 10, GROUND_Y - 45, 30, 45)) {
+                    die(progress);
+                }
+            } else if (mapStr[i] === '#') { // Blocco
+                let bx = objX, by = GROUND_Y - 60, bw = 60, bh = 60;
+                if (PLAYER_X + SIZE > bx && PLAYER_X < bx + bw && state.player.y + SIZE > by && state.player.y < by + bh) {
+                    if (state.player.y + SIZE > by + 15) {
+                        die(progress); // Colpito lato
+                    } else {
+                        state.player.y = by - SIZE;
+                        state.player.vy = 0;
+                        state.player.onGround = true;
+                    }
+                }
+            }
+        }
+
+        if (progress >= 100) win();
+    }
+
+    function checkCollision(ax, ay, aw, ah, bx, by, bw, bh) {
+        return ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
+    }
+
+    function draw() {
+        ctx.fillStyle = '#050505';
+        ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
+
+        const lvl = levels[state.currentLvl];
+
+        // Sfondo Griglia
+        ctx.strokeStyle = '#111';
+        let scroll = state.camX % 100;
+        for(let i=0; i<GAME_WIDTH+100; i+=100) {
+            ctx.beginPath(); ctx.moveTo(i-scroll, 0); ctx.lineTo(i-scroll, GROUND_Y); ctx.stroke();
+        }
+
+        // Terreno
+        ctx.fillStyle = lvl.color;
+        ctx.fillRect(0, GROUND_Y, GAME_WIDTH, 10);
+        ctx.shadowBlur = 20; ctx.shadowColor = lvl.color;
+
+        // Mappa
+        const mapStr = lvl.map;
+        for (let i = 0; i < mapStr.length; i++) {
+            let x = 800 + (i * 280) - state.camX + PLAYER_X;
+            if (mapStr[i] === '^') {
+                ctx.beginPath();
+                ctx.moveTo(x, GROUND_Y); ctx.lineTo(x + 30, GROUND_Y - 50); ctx.lineTo(x + 60, GROUND_Y);
+                ctx.fill();
+            } else if (mapStr[i] === '#') {
+                ctx.fillRect(x, GROUND_Y - 60, 60, 60);
+                ctx.strokeStyle = "white"; ctx.strokeRect(x, GROUND_Y - 60, 60, 60);
+            }
+        }
+
+        // Giocatore (Cubo)
+        ctx.save();
+        ctx.translate(PLAYER_X + SIZE/2, state.player.y + SIZE/2);
+        ctx.rotate(state.player.rot * Math.PI / 180);
+        ctx.fillStyle = 'white';
+        ctx.fillRect(-SIZE/2, -SIZE/2, SIZE, SIZE);
+        ctx.strokeStyle = 'black'; ctx.lineWidth = 4;
+        ctx.strokeRect(-SIZE/2, -SIZE/2, SIZE, SIZE);
+        // Faccia del cubo
+        ctx.fillStyle = 'black';
+        ctx.fillRect(-15, -15, 10, 10); ctx.fillRect(5, -15, 10, 10);
+        ctx.fillRect(-10, 10, 20, 5);
+        ctx.restore();
+
+        ctx.shadowBlur = 0;
+    }
+
+    function gameLoop() {
+        update();
+        draw();
+        if (state.active) requestAnimationFrame(gameLoop);
+    }
+
+    // Avvio
+    showMenu();
+</script>
+</body>
+</html>
